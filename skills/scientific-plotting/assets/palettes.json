@@ -1,0 +1,8 @@
+{
+  "categorical": ["#0072B2", "#D55E00", "#009E73", "#E69F00", "#CC79A7", "#56B4E9", "#333333"],
+  "markers": ["o", "s", "^", "D", "P", "v", "X"],
+  "linestyles": ["-", "--", "-.", ":"],
+  "sequential": ["cividis", "viridis", "magma"],
+  "diverging": ["RdBu_r", "BrBG"],
+  "cyclic": ["twilight", "twilight_shifted"]
+}

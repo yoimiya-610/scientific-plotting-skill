@@ -1,0 +1,15 @@
+# Overlay on origin.mplstyle. For raw Matplotlib apply both in order.
+figure.figsize: 3.503937, 2.56
+font.size: 7
+axes.labelsize: 7
+axes.titlesize: 7
+axes.linewidth: 0.7
+xtick.labelsize: 6
+ytick.labelsize: 6
+legend.fontsize: 6
+xtick.major.size: 3
+ytick.major.size: 3
+xtick.major.width: 0.65
+ytick.major.width: 0.65
+lines.linewidth: 1.1
+lines.markersize: 3.3
