@@ -1,8 +1,17 @@
 # Scientific Plotting
 
-An Agent Skill for choosing, rendering, and validating publication figures from scientific data. It covers general research data, with guidance for electrochemistry, spectroscopy, materials, energy, and high-throughput screening. The agent chooses the chart from the scientific question and available evidence. Python helpers inspect inputs and export reproducible PNG, PDF, and SVG figures. The default Origin-like style runs with Python and Matplotlib. [Agent Skills specification](https://agentskills.io/specification)
+An Agent Skill for choosing, rendering, and validating publication figures from scientific data. The agent chooses the chart from the scientific question and evidence. Python helpers inspect inputs and export reproducible PNG, PDF, and SVG figures. The default Origin-like style runs with Python and Matplotlib. [Agent Skills specification](https://agentskills.io/specification)
 
 这是一个科研绘图 Skill。提供原始数据和想回答的科学问题，Agent 会检查数据、自主选图、出图并交付可重跑脚本。默认采用 Origin-like 样式，输出 600 DPI PNG、PDF 和 SVG。
+
+## Scope / 适用范围
+
+| 领域 / Area | 典型数据与图件 / Typical inputs and figures |
+| --- | --- |
+| 科研绘图 / Scientific plotting | 实验、模拟与模型数据 / Experimental, simulation, and model data. Group comparisons, error bars, and multipanel publication figures. |
+| 电化学与电池 / Electrochemistry and batteries | CV、LSV、EIS、DRT，充放电曲线、循环寿命与库仑效率 / Charge–discharge curves, cycling, and coulombic efficiency. |
+| 化学、材料与能源 / Chemistry, materials, and energy | Raman、FTIR、XPS、XRD，叠加谱图和样品对比 / Overlaid spectra and sample comparisons. |
+| 高通量筛选 / High-throughput screening | 条件筛选、热图与三元组成图 / Parameter screening, heatmaps, and ternary plots. |
 
 ## Install with the Skills CLI
 
