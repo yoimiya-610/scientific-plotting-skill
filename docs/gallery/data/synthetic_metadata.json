@@ -1,0 +1,34 @@
+{
+  "data_status": "synthetic",
+  "random_seed": 42071,
+  "cv": {
+    "potential_reference": "Ag/AgCl",
+    "current_unit": "mA",
+    "scan_rate_mv_s": 50,
+    "acquisition_order": "row order within sample and cycle"
+  },
+  "eis": {
+    "imaginary_column": "z_imag_ohm",
+    "imaginary_definition": "Im(Z)",
+    "impedance_unit": "Ω"
+  },
+  "groups": {
+    "replication": "independent synthetic observations",
+    "response_unit": "mA"
+  },
+  "screening": {
+    "response_unit": "mA",
+    "missing_cell": {
+      "temperature_c": 70,
+      "concentration_mol_l": 0.2
+    }
+  },
+  "ternary": {
+    "component_basis": "mole fraction",
+    "component_sum": 1
+  },
+  "raman": {
+    "shift_unit": "cm⁻¹",
+    "intensity_unit": "a.u."
+  }
+}

@@ -1,8 +1,10 @@
 # Scientific Plotting
 
-An Agent Skill for choosing, rendering, and validating publication figures from scientific data. The agent chooses the chart from the scientific question and evidence. Python helpers inspect inputs and export reproducible PNG, PDF, and SVG figures. The default Origin-like style runs with Python and Matplotlib. [Agent Skills specification](https://agentskills.io/specification)
+Turn experimental, simulated, or model data into publication figures with a natural-language request. The agent chooses the chart, checks the data, and delivers a reproducible Python script. [Agent Skills specification](https://agentskills.io/specification)
 
-这是一个科研绘图 Skill。提供原始数据和想回答的科学问题，Agent 会检查数据、自主选图、出图并交付可重跑脚本。默认采用 Origin-like 样式，输出 600 DPI PNG、PDF 和 SVG。
+上传数据，说明想比较什么，`scientific-plotting` 会检查数据、选择图型并生成可重跑的 Python 脚本。默认交付 **600 DPI PNG、PDF 和 SVG**，无需安装 OriginPro。
+
+[三种风格 · Styles](#styles)  ·  [七类图件 · Gallery](#gallery)  ·  [安装 · Install](#install-with-the-skills-cli)  ·  [Python 环境](#set-up-python)  ·  [独立运行 · CLI](#run-without-an-agent)
 
 ## Scope / 适用范围
 
@@ -12,6 +14,120 @@ An Agent Skill for choosing, rendering, and validating publication figures from 
 | 电化学与电池 / Electrochemistry and batteries | CV、LSV、EIS、DRT，充放电曲线、循环寿命与库仑效率 / Charge–discharge curves, cycling, and coulombic efficiency. |
 | 化学、材料与能源 / Chemistry, materials, and energy | Raman、FTIR、XPS、XRD，叠加谱图和样品对比 / Overlaid spectra and sample comparisons. |
 | 高通量筛选 / High-throughput screening | 条件筛选、热图与三元组成图 / Parameter screening, heatmaps, and ternary plots. |
+
+## Styles
+
+**同一份循环伏安数据，三种画法** · Same synthetic CV data, three ways to present it · [CSV](docs/gallery/data/synthetic_cv.csv) · [元数据 / Metadata](docs/gallery/data/synthetic_metadata.json)
+
+[![Synthetic CV comparison with Origin, Minimal with Chinese labels, and Nature in grayscale](docs/synthetic-cv-styles.png)](docs/synthetic-cv-styles.png)
+
+| 风格 · Style | 直接对 Agent 说 · Example request |
+| --- | --- |
+| **Origin** · 默认 | 使用 scientific-plotting 的 Origin 风格叠加两组 CV，保留四边框和向内刻度。A 用蓝色实线，B 用橙色虚线。<br><br>Use scientific-plotting with Origin to overlay the CV scans. Keep the box frame and inward ticks. Draw A in solid blue and B in dashed orange. |
+| **Minimal** · 简洁 | 使用 scientific-plotting 的 Minimal 风格画这两组 CV，去掉上、右边框，保留淡网格。改用中文标签、深蓝实线和酒红虚线。<br><br>Use scientific-plotting with Minimal for these CV scans. Use Chinese labels, a light grid, open axes, a solid navy line for A and a dashed burgundy line for B. |
+| **Nature** · 紧凑 | 使用 scientific-plotting 的 Nature 风格排成单栏，改用衬线字体，分别用黑色实线和灰色虚线区分两组 CV，方便黑白打印。<br><br>Use scientific-plotting with Nature for a single-column CV figure. Use serif labels, a solid black line for A and a dashed gray line for B. |
+
+中文标签、蓝红配色、灰阶和衬线字体都是上图的额外设置。下方图库使用三个预设的默认样式。Nature 是排版起点，投稿时请核对目标期刊的具体要求。
+
+The banner includes custom colors, language and fonts. The gallery below shows the presets without those overrides. You can change one detail at a time, for example *“Keep this figure and change only Sample B to a purple dashed line.”*
+
+## Gallery
+
+**七类科研图 × 三种风格** · 21 figures rendered from **synthetic** data. Select a figure to open the full-resolution PNG.
+
+1. [安装 Skill](#install-with-the-skills-cli) 并[配置 Python](#set-up-python)。点击各图标题旁的 CSV 链接，下载数据和[共用元数据](docs/gallery/data/synthetic_metadata.json)，或换成自己的数据并提供对应的单位、参比及符号约定。
+2. 将文件交给 Agent，复制图下的中文或英文示例。想切换风格，只需在请求末尾加上“使用 Minimal 风格”或“使用 Nature 风格”。
+3. 点击缩略图查看 600 DPI 原图。所有示例均为 **synthetic 合成数据**，仅演示绘图方法。
+
+After setup, attach the linked CSV and [metadata](docs/gallery/data/synthetic_metadata.json), then use either prompt under the figure. Add *“Use Minimal”* or *“Use Nature”* to switch styles. When using your own data, supply its measurement conventions.
+
+[CV](#1-cyclic-voltammetry) · [Nyquist](#2-nyquist-plot) · [分组比较](#3-group-comparison) · [筛选热图](#4-screening-heatmap) · [三元组成](#5-ternary-composition) · [Raman](#6-stacked-raman-spectra) · [组合图](#7-multipanel-figure)
+
+### 1. Cyclic voltammetry
+
+**循环伏安曲线** · [CSV](docs/gallery/data/synthetic_cv.csv)
+
+| Origin | Minimal | Nature |
+| :---: | :---: | :---: |
+| [<img src="docs/gallery/origin/synthetic_cv.png" alt="Synthetic CV loops for samples A and B in acquisition order · Origin" width="260">](docs/gallery/origin/synthetic_cv.png) | [<img src="docs/gallery/minimal/synthetic_cv.png" alt="Synthetic CV loops for samples A and B in acquisition order · Minimal" width="260">](docs/gallery/minimal/synthetic_cv.png) | [<img src="docs/gallery/nature/synthetic_cv.png" alt="Synthetic CV loops for samples A and B in acquisition order · Nature" width="260">](docs/gallery/nature/synthetic_cv.png) |
+
+> 使用 scientific-plotting 叠加两个样品的循环伏安曲线。按采集顺序连接正扫和反扫，电位轴注明元数据中的参比电极，在图注里写明扫描速率。
+
+> Use scientific-plotting to overlay both CV scans in acquisition order. Label the potential axis with the reference electrode and include the scan rate from the metadata in the caption.
+
+### 2. Nyquist plot
+
+**电化学阻抗谱** · [CSV](docs/gallery/data/synthetic_eis.csv)
+
+| Origin | Minimal | Nature |
+| :---: | :---: | :---: |
+| [<img src="docs/gallery/origin/synthetic_nyquist.png" alt="Synthetic Equal-scale Nyquist plot with data below the zero line · Origin" width="260">](docs/gallery/origin/synthetic_nyquist.png) | [<img src="docs/gallery/minimal/synthetic_nyquist.png" alt="Synthetic Equal-scale Nyquist plot with data below the zero line · Minimal" width="260">](docs/gallery/minimal/synthetic_nyquist.png) | [<img src="docs/gallery/nature/synthetic_nyquist.png" alt="Synthetic Equal-scale Nyquist plot with data below the zero line · Nature" width="260">](docs/gallery/nature/synthetic_nyquist.png) |
+
+> 使用 scientific-plotting 比较两组 EIS。先核对虚部定义，再画 Z′ 为横轴、−Z″ 为纵轴的 Nyquist 散点图。两轴每 1 Ω 等长，保留零线以下的点。
+
+> Use scientific-plotting to compare the two EIS datasets. Check the imaginary-column convention before plotting −Z″ against Z′. Use equal scales and keep points below zero.
+
+### 3. Group comparison
+
+**多组统计散点与中位数** · [CSV](docs/gallery/data/synthetic_groups.csv)
+
+| Origin | Minimal | Nature |
+| :---: | :---: | :---: |
+| [<img src="docs/gallery/origin/synthetic_groups.png" alt="Synthetic Three groups of eight observations with median bars · Origin" width="260">](docs/gallery/origin/synthetic_groups.png) | [<img src="docs/gallery/minimal/synthetic_groups.png" alt="Synthetic Three groups of eight observations with median bars · Minimal" width="260">](docs/gallery/minimal/synthetic_groups.png) | [<img src="docs/gallery/nature/synthetic_groups.png" alt="Synthetic Three groups of eight observations with median bars · Nature" width="260">](docs/gallery/nature/synthetic_groups.png) |
+
+> 使用 scientific-plotting 比较三组响应的分布。显示每个独立重复值，横向错开重叠的点，用短横线标出中位数，并在组名下标注样本量。
+
+> Use scientific-plotting to show every replicate in the three groups. Spread points horizontally, mark each median with a short line, and label the sample sizes.
+
+### 4. Screening heatmap
+
+**温度与浓度筛选热图** · [CSV](docs/gallery/data/synthetic_screening.csv)
+
+| Origin | Minimal | Nature |
+| :---: | :---: | :---: |
+| [<img src="docs/gallery/origin/synthetic_screening.png" alt="Synthetic Temperature by concentration heatmap with a cross for the missing cell · Origin" width="260">](docs/gallery/origin/synthetic_screening.png) | [<img src="docs/gallery/minimal/synthetic_screening.png" alt="Synthetic Temperature by concentration heatmap with a cross for the missing cell · Minimal" width="260">](docs/gallery/minimal/synthetic_screening.png) | [<img src="docs/gallery/nature/synthetic_screening.png" alt="Synthetic Temperature by concentration heatmap with a cross for the missing cell · Nature" width="260">](docs/gallery/nature/synthetic_screening.png) |
+
+> 使用 scientific-plotting 画筛选热图。横轴为温度，纵轴为浓度，颜色表示响应电流。用灰底和 × 标出未测组合，保留缺失值，不做插值。
+
+> Use scientific-plotting to map response current across temperature and concentration. Mark the unmeasured combination with a gray cell and a cross. Leave the missing value unfilled.
+
+### 5. Ternary composition
+
+**三元配方与响应** · [CSV](docs/gallery/data/synthetic_ternary.csv)
+
+| Origin | Minimal | Nature |
+| :---: | :---: | :---: |
+| [<img src="docs/gallery/origin/synthetic_ternary.png" alt="Synthetic Ternary plot of 28 compositions colored by response current · Origin" width="260">](docs/gallery/origin/synthetic_ternary.png) | [<img src="docs/gallery/minimal/synthetic_ternary.png" alt="Synthetic Ternary plot of 28 compositions colored by response current · Minimal" width="260">](docs/gallery/minimal/synthetic_ternary.png) | [<img src="docs/gallery/nature/synthetic_ternary.png" alt="Synthetic Ternary plot of 28 compositions colored by response current · Nature" width="260">](docs/gallery/nature/synthetic_ternary.png) |
+
+> 使用 scientific-plotting 检查 A、B、C 的摩尔分数是否非负且总和为 1。通过检查后画三元散点图，用颜色表示响应电流，只标出实际提供的配方。
+
+> Use scientific-plotting to check that the three mole fractions are nonnegative and sum to one. Plot the supplied compositions on ternary axes and color each point by response current.
+
+### 6. Stacked Raman spectra
+
+**拉曼光谱堆叠图** · [CSV](docs/gallery/data/synthetic_raman.csv)
+
+| Origin | Minimal | Nature |
+| :---: | :---: | :---: |
+| [<img src="docs/gallery/origin/synthetic_raman.png" alt="Synthetic Three Raman traces with labeled ends and vertical display offsets · Origin" width="260">](docs/gallery/origin/synthetic_raman.png) | [<img src="docs/gallery/minimal/synthetic_raman.png" alt="Synthetic Three Raman traces with labeled ends and vertical display offsets · Minimal" width="260">](docs/gallery/minimal/synthetic_raman.png) | [<img src="docs/gallery/nature/synthetic_raman.png" alt="Synthetic Three Raman traces with labeled ends and vertical display offsets · Nature" width="260">](docs/gallery/nature/synthetic_raman.png) |
+
+> 使用 scientific-plotting 比较三条 Raman 光谱的峰位。相邻谱线在显示时纵向错开 1.1 a.u.，在右端标注样品名，图注写明偏移量，保留原始峰形。
+
+> Use scientific-plotting to stack the three Raman spectra without smoothing. Offset successive traces by 1.1 a.u. for display, label their right ends, and state the offset in the caption.
+
+### 7. Multipanel figure
+
+**四面板论文组合图** · CSV × 4 · [CV](docs/gallery/data/synthetic_cv.csv) · [EIS](docs/gallery/data/synthetic_eis.csv) · [Groups](docs/gallery/data/synthetic_groups.csv) · [Screening](docs/gallery/data/synthetic_screening.csv)
+
+| Origin | Minimal | Nature |
+| :---: | :---: | :---: |
+| [<img src="docs/gallery/origin/synthetic_multipanel.png" alt="Synthetic Four panels showing CV, Nyquist, replicate distributions and screening response · Origin" width="260">](docs/gallery/origin/synthetic_multipanel.png) | [<img src="docs/gallery/minimal/synthetic_multipanel.png" alt="Synthetic Four panels showing CV, Nyquist, replicate distributions and screening response · Minimal" width="260">](docs/gallery/minimal/synthetic_multipanel.png) | [<img src="docs/gallery/nature/synthetic_multipanel.png" alt="Synthetic Four panels showing CV, Nyquist, replicate distributions and screening response · Nature" width="260">](docs/gallery/nature/synthetic_multipanel.png) |
+
+> 使用 scientific-plotting 将四份数据排成双栏 2 × 2 组合图。按 a–d 依次放 CV、Nyquist、组间比较和筛选热图。同一样品跨面板保持同色，保留阻抗等比例坐标和未测单元，输出 PNG、PDF、SVG 及分面图注。
+
+> Use scientific-plotting to make a double-column 2 × 2 figure. Label CV, Nyquist, group comparison and screening panels a–d. Keep sample colors consistent, preserve the equal impedance scale and missing cell, and export PNG, PDF, SVG and a panel-by-panel caption.
+
+[回到图库 · Back to gallery](#gallery) · [全部合成数据 · All synthetic inputs](docs/gallery/data)
 
 ## Install with the Skills CLI
 
@@ -61,17 +177,7 @@ Provide the data, the comparison or question, and any known units or measurement
 
 The workflow keeps CV scan points in acquisition order, checks the definition of the EIS imaginary column before drawing a standard Nyquist plot, and reports missing data and substantive transformations. Read the domain and integrity guidance for the relevant dataset. [Skill instructions and reference links](skills/scientific-plotting/SKILL.md)
 
-## Styling / 自定义绘图风格
-
-![Same synthetic CV data in three styles, including Chinese labels and grayscale](docs/synthetic-cv-styles.png)
-
-The same synthetic cyclic voltammograms use the default Origin style, Minimal with custom colors and Chinese labels, and Nature with a grayscale and serif override. All three retain the original scan order.
-
-上图使用同一份合成 CV 数据。中图叠加中文和蓝红配色，右图叠加灰阶和衬线字体。
-
-可以直接用自然语言指定偏好，省略的部分继续自动选择。默认 `origin` 保留四边框与向内刻度，`minimal` 使用开放坐标轴和淡网格，`nature` 采用较小字号。可随时单独调整某个属性。
-
-> 使用 scientific-plotting 比较两组 CV。A 用深蓝实线，B 用酒红虚线。中文标签，图例放上方，宽 105 mm，透明 PNG 和可编辑 SVG。保留原始扫描顺序。
+## Custom styling / 自定义样式
 
 > 上一张图只把 B 改成紫色，其他设置沿用。
 
@@ -98,4 +204,4 @@ For your own figure, pass a trusted Python builder that defines `build_figure()`
 
 ## Repository layout
 
-The publishable skill is `skills/scientific-plotting/`. It contains `SKILL.md`, runtime requirements, Python helpers, journal styles, references, and an explicitly synthetic sample. Keep local environments, experimental data, and rendered figures in your working project.
+The installable Skill lives in [skills/scientific-plotting](skills/scientific-plotting/). Its bundled time series supports the standalone CLI example. The [gallery images and synthetic inputs](docs/gallery/) live separately in this repository and can be downloaded for the prompts above.
