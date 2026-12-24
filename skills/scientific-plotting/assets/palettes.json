@@ -1,5 +1,5 @@
 {
-  "categorical": ["#0072B2", "#D55E00", "#009E73", "#E69F00", "#CC79A7", "#56B4E9", "#333333"],
+  "categorical": ["#1769A6", "#C44E18", "#008468", "#8A5998", "#AD7600", "#4398BC", "#353B45"],
   "markers": ["o", "s", "^", "D", "P", "v", "X"],
   "linestyles": ["-", "--", "-.", ":"],
   "sequential": ["cividis", "viridis", "magma"],

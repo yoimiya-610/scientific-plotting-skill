@@ -8,6 +8,7 @@ import json
 import sys
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
+from zipfile import BadZipFile
 
 import numpy as np
 import pandas as pd
@@ -54,9 +55,17 @@ def _guess_delimiter(sample, suffix):
 def _numeric_text(value):
     try:
         float(value)
-    except ValueError:
+    except (TypeError, ValueError):
         return False
     return True
+
+
+def _has_header(first_row, header):
+    if header not in {"auto", "present", "absent"}:
+        raise ValueError("Header must be auto, present, or absent")
+    nonempty = [value for value in first_row if not pd.isna(value) and str(value).strip()]
+    guessed_absent = bool(nonempty) and all(_numeric_text(value) for value in nonempty)
+    return header == "present" or (header == "auto" and not guessed_absent)
 
 
 def _text_table(path, *, encoding=None, delimiter=None, header="auto", skiprows=0):
@@ -73,11 +82,7 @@ def _text_table(path, *, encoding=None, delimiter=None, header="auto", skiprows=
     if delimiter != "whitespace" and len(delimiter) != 1:
         raise ValueError("Specify one delimiter character, tab, or whitespace")
     first_row = sample.splitlines()[0].split() if delimiter == "whitespace" else next(csv.reader(io.StringIO(sample), delimiter=delimiter))
-    if header not in {"auto", "present", "absent"}:
-        raise ValueError("Header must be auto, present, or absent")
-    nonempty = [value.strip() for value in first_row if value.strip()]
-    guessed_absent = bool(nonempty) and all(_numeric_text(value) for value in nonempty)
-    has_header = header == "present" or (header == "auto" and not guessed_absent)
+    has_header = _has_header(first_row, header)
     leading_blank_lines = 0
     if has_header:
         leading_blank_lines = content[:len(content) - len(sample)].count("\n")
@@ -182,9 +187,23 @@ def read_tables(path, *, encoding=None, delimiter=None, header="auto", skiprows=
     if suffix in TEXT_EXTENSIONS:
         return _text_table(path, encoding=encoding, delimiter=delimiter, header=header, skiprows=skiprows)
     if suffix in {".xlsx", ".xls"}:
+        if skiprows < 0:
+            raise ValueError("--skiprows must be nonnegative")
+        tables, headers = {}, {}
         with pd.ExcelFile(path, engine="openpyxl" if suffix == ".xlsx" else "xlrd") as workbook:
             names = workbook.sheet_names if sheet is None else [sheet]
-            return {name: workbook.parse(name, keep_default_na=False, na_values=[""]) for name in names}, {"sheets": names}
+            for name in names:
+                kwargs = dict(skiprows=skiprows, keep_default_na=False, na_values=[""])
+                preview = workbook.parse(name, header=None, nrows=1, dtype=object, **kwargs)
+                first_row = [] if preview.empty else preview.iloc[0].tolist()
+                present = _has_header(first_row, header)
+                frame = workbook.parse(name, header=0 if present else None, **kwargs)
+                if not present:
+                    frame.columns = [f"column_{i + 1}" for i in range(frame.shape[1])]
+                tables[name] = frame
+                headers[name] = "empty" if not first_row else ("present" if present else "absent")
+        notes = ["Header estimated per sheet. Override for numeric headers or mixed headerless records."] if header == "auto" else []
+        return tables, {"sheets": names, "headers": headers, "skiprows": skiprows, "notes": notes}
     if suffix == ".json":
         contents, used_encoding = _decode(path, encoding)
         value = json.loads(contents)
@@ -270,7 +289,7 @@ def main():
             record["sha256"] = sha256_file(path)
             tables, parsing = read_tables(path, **options)
             record.update(parsing=parsing, tables={name: profile_table(table) for name, table in tables.items()})
-        except (OSError, ValueError, KeyError, ImportError, RuntimeError, ParseError) as error:
+        except (OSError, ValueError, KeyError, ImportError, RuntimeError, ParseError, csv.Error, BadZipFile) as error:
             record["error"] = str(error)
             errors.append(str(path))
         results.append(record)

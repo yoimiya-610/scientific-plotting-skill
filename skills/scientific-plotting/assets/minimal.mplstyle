@@ -1,0 +1,13 @@
+# Open axes for comparison plots. Layer on origin.mplstyle.
+axes.spines.top: False
+axes.spines.right: False
+axes.linewidth: 0.75
+axes.grid: True
+axes.grid.axis: both
+grid.alpha: 0.42
+xtick.direction: out
+ytick.direction: out
+xtick.major.size: 3
+ytick.major.size: 3
+lines.linewidth: 1.55
+lines.markersize: 4.5

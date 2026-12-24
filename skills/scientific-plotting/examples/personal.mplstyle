@@ -1,0 +1,9 @@
+# Copy into a project and change only the properties you need.
+# Six-digit hexadecimal colors in .mplstyle omit the leading hash.
+axes.prop_cycle: cycler('color', ['315B86', 'A43E60', '14766B'])
+lines.linewidth: 1.65
+lines.markersize: 4.5
+axes.labelsize: 9.5
+legend.fontsize: 8
+image.cmap: viridis
+savefig.dpi: 300

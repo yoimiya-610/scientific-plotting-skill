@@ -61,6 +61,28 @@ Provide the data, the comparison or question, and any known units or measurement
 
 The workflow keeps CV scan points in acquisition order, checks the definition of the EIS imaginary column before drawing a standard Nyquist plot, and reports missing data and substantive transformations. Read the domain and integrity guidance for the relevant dataset. [Skill instructions and reference links](skills/scientific-plotting/SKILL.md)
 
+## Styling / 自定义绘图风格
+
+![Same synthetic CV data in three styles, including Chinese labels and grayscale](docs/synthetic-cv-styles.png)
+
+The same synthetic cyclic voltammograms use the default Origin style, Minimal with custom colors and Chinese labels, and Nature with a grayscale and serif override. All three retain the original scan order.
+
+上图使用同一份合成 CV 数据。中图叠加中文和蓝红配色，右图叠加灰阶和衬线字体。
+
+可以直接用自然语言指定偏好，省略的部分继续自动选择。默认 `origin` 保留四边框与向内刻度，`minimal` 使用开放坐标轴和淡网格，`nature` 采用较小字号。可随时单独调整某个属性。
+
+> 使用 scientific-plotting 比较两组 CV。A 用深蓝实线，B 用酒红虚线。中文标签，图例放上方，宽 105 mm，透明 PNG 和可编辑 SVG。保留原始扫描顺序。
+
+> 上一张图只把 B 改成紫色，其他设置沿用。
+
+复制 [项目样式示例](skills/scientific-plotting/examples/personal.mplstyle) 到自己的项目，按需修改后通过 `--style-override` 使用。命令行选项可以覆盖样式文件。所有选项放在构图文件和目标路径之后。
+
+```sh
+python .agents/skills/scientific-plotting/scripts/export_figure.py .agents/skills/scientific-plotting/examples/build_time_series.py output/synthetic_custom --preset minimal --style-override .agents/skills/scientific-plotting/examples/personal.mplstyle --colors "#28578A" "#9F375D" --width-mm 105 --height-mm 68 --dpi 300 --transparent
+```
+
+Choose a preset, pass a trusted local `.mplstyle` file, or describe a reference figure. Explicit CLI settings override the corresponding style values. Use `group_styles(..., overrides=...)` for per-sample changes and keep the same mapping across panels. The [Python example](skills/scientific-plotting/references/journal-guidelines.md) shows how to combine these options. Run the regression tests from a repository checkout with `python -m unittest discover -s tests -v`.
+
 ## Run without an agent
 
 With the virtual environment active, use the bundled synthetic data to check installation and export. The commands use forward slashes, which Python accepts on Windows.

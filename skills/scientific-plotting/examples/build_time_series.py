@@ -12,6 +12,8 @@ if __name__ == "__main__":
 
 import matplotlib.pyplot as plt
 
+from matplotlib.ticker import MaxNLocator
+
 from inspect_data import read_tables
 from plot_utils import figure_size
 
@@ -24,6 +26,7 @@ def build_figure():
     fig, ax = plt.subplots(figsize=figure_size(), layout="constrained")
     ax.plot(frame["time_s"], frame["potential_v"], marker="o")
     ax.set(xlabel="Time (s)", ylabel="Potential (V)")
+    ax.yaxis.set_major_locator(MaxNLocator(5))
     return fig
 
 

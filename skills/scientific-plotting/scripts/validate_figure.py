@@ -7,6 +7,20 @@ import re
 from pathlib import Path
 
 
+def _tick_overlap(axis, renderer, horizontal):
+    boxes = [t.get_window_extent(renderer) for t in axis.get_ticklabels(which="both")
+             if t.get_visible() and t.get_text().strip()]
+    # Compare neighbours along each edge, including top and right labels.
+    boxes.sort(key=lambda box: box.x0 if horizontal else box.y0)
+    for i, box in enumerate(boxes):
+        for other in boxes[i + 1:]:
+            if (other.x0 >= box.x1 if horizontal else other.y0 >= box.y1):
+                break
+            if box.overlaps(other):
+                return True
+    return False
+
+
 def audit_figure(fig, *, axes=None, check_labels=True):
     """Inspect rendered bounding boxes and Cartesian axis labels on an Agg canvas."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -19,21 +33,33 @@ def audit_figure(fig, *, axes=None, check_labels=True):
         report = {"warnings": [], "axes": []}
         width, height = fig.bbox.size
         tolerance_px = 2
+
+        def outside(box):
+            return box is not None and (
+                box.x0 < -tolerance_px or box.y0 < -tolerance_px
+                or box.x1 > width + tolerance_px or box.y1 > height + tolerance_px
+            )
+
+        for item in [*fig.texts, *fig.legends]:
+            if item.get_visible() and outside(item.get_window_extent(renderer)):
+                report["warnings"].append(f"figure {type(item).__name__}: may extend beyond the page")
         for number, ax in enumerate(fig.axes if axes is None else axes, 1):
             if not ax.get_visible():
                 continue
             label = f"axes {number}"
             is_cartesian = ax.name == "rectilinear" and ax.get_label() != "<colorbar>"
-            if check_labels and is_cartesian and ax.axison:
-                if ax.xaxis.get_visible() and not (ax.get_xlabel() or ax.get_shared_x_axes().get_siblings(ax)[1:]):
-                    report["warnings"].append(f"{label}: check missing x label")
-                if ax.yaxis.get_visible() and not (ax.get_ylabel() or ax.get_shared_y_axes().get_siblings(ax)[1:]):
-                    report["warnings"].append(f"{label}: check missing y label")
-            bbox = ax.get_tightbbox(renderer)
-            if bbox is not None and (
-                bbox.x0 < -tolerance_px or bbox.y0 < -tolerance_px
-                or bbox.x1 > width + tolerance_px or bbox.y1 > height + tolerance_px
-            ):
+            if is_cartesian and ax.axison:
+                for dim, axis in (("x", ax.xaxis), ("y", ax.yaxis)):
+                    if not axis.get_visible():
+                        continue
+                    if _tick_overlap(axis, renderer, dim == "x"):
+                        report["warnings"].append(f"{label}: possible overlapping {dim} tick labels")
+                    siblings = getattr(ax, f"get_shared_{dim}_axes")().get_siblings(ax)
+                    labelled = any(s.get_visible() and getattr(s, f"get_{dim}label")().strip() for s in siblings)
+                    common = getattr(fig, f"get_sup{dim}label", lambda: "")()
+                    if check_labels and not (labelled or common):
+                        report["warnings"].append(f"{label}: check missing {dim} label")
+            if outside(ax.get_tightbbox(renderer)):
                 report["warnings"].append(f"{label}: decorations may extend beyond the page")
             report["axes"].append({"projection": ax.name, "x_label": ax.get_xlabel(), "y_label": ax.get_ylabel(),
                                    "x_scale": ax.get_xscale(), "y_scale": ax.get_yscale()})
@@ -102,6 +128,9 @@ def validate_exports(paths, *, dpi=None, width_mm=None, height_mm=None, require_
     from pypdf.errors import PdfReadError
     from xml.etree.ElementTree import ParseError
 
+    for name, value in (("DPI", dpi), ("width", width_mm), ("height", height_mm)):
+        if value is not None and not (math.isfinite(value) and value > 0):
+            raise ValueError(f"Expected {name} must be finite and positive")
     reports = []
     for path in paths:
         errors = []
@@ -111,7 +140,11 @@ def validate_exports(paths, *, dpi=None, width_mm=None, height_mm=None, require_
             reports.append({"file": str(path), "errors": [str(error)]})
             continue
         for index, (name, target) in enumerate((("width", width_mm), ("height", height_mm))):
-            if target is not None and ("size_mm" not in info or abs(info["size_mm"][index] - target) > 0.15):
+            # Raster dimensions are rounded to whole pixels, including for screen exports.
+            tolerance = 0.15
+            if "size_mm" in info and "dpi" in info:
+                tolerance = max(tolerance, 25.4 / info["dpi"][index])
+            if target is not None and ("size_mm" not in info or abs(info["size_mm"][index] - target) > tolerance):
                 errors.append(f"Unexpected physical {name}; expected {target} mm")
         if dpi is not None and "dpi" in info and (len(info["dpi"]) != 2 or any(abs(value - dpi) > 1 for value in info["dpi"])):
             errors.append(f"Expected raster resolution of {dpi} DPI")

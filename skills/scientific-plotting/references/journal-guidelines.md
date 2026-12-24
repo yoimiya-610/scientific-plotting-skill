@@ -8,11 +8,45 @@
 
 参考 [Nature 图件尺寸、字体与可访问性](https://research-figure-guide.nature.com/figures/building-and-exporting-figure-panels/) 与 [Nature 技术规范](https://research-figure-guide.nature.com/figures/preparing-figures-our-specifications/)。
 
+## 个人和项目偏好
+
+- 用户可以选图型、语言、坐标范围、字体、颜色、线型、图例和版式，也可给参考图片或说“仅把 A 改成紫色”。按本次明确要求、已有项目约定、预设的顺序决定各属性。未指定时沿用科研默认值。若要求和目标期刊冲突，说明具体差异。需要两个版本时分别命名。
+- 样式可以改变表达，不能修改观测。核查用户指定的范围是否截断有效值，局部放大须标明。对透明图同时在目标背景检查对比度。单色图用点型与线型区分。中文或混排标签用本机可用的中文字体并检查负号、上下标和希腊字母。保留用户要求的配色，必要时用符号、直接标注或分面改善区分度。
+- `origin` 是默认四边框，`minimal` 去除上、右边框并使用淡网格，`nature` 是紧凑的投稿起点。预设都可以继续覆盖。样品颜色使用整个项目的样品顺序建立一次，子图从同一映射取值。可用项目文件保存用户希望复用的设置。交付时复制该文件并记录实际字体、样品映射、尺寸和格式，避免改动 Skill 自带文件。
+- 优先在最终印刷尺度检查布局。密集点旁的中位线放在点下层。堆叠光谱可在右端直接标注。多个面板可将不同图例放在同一行的空白处，给字母留空间。热图的缺测格用独立标记和图注，避免网格盖住颜色。Nyquist 等比例优先于面板填满。
+
+```python
+from plot_utils import publication_style, figure_size, group_styles
+from export_figure import export_figure
+import matplotlib.pyplot as plt
+
+# x, signal and source_paths come from the verified input.
+with publication_style("minimal", colors=["#28578A", "#9F375D"],
+                       style_override={"lines.linewidth": 1.6, "image.cmap": "viridis"}):
+    groups = group_styles(["A", "B"], overrides={"B": {"marker": "D"}})
+    fig, ax = plt.subplots(figsize=figure_size(width_mm=105, height_mm=68), layout="constrained")
+    for name in groups:
+        ax.plot(x, signal[name], label=name, **groups[name])
+    ax.set(xlabel="Time (s)", ylabel="Potential (V)")
+    ax.legend()
+    export_figure(fig, "output/comparison", dpi=300, transparent=True,
+                  protected_sources=source_paths)
+    plt.close(fig)
+```
+
+仅在输入确认为时间和电位时使用上述轴名。对于不同数据，在构图脚本中设置匹配的标签和单位。命令行将选项放在构图文件和目标路径之后。
+
+```sh
+python scripts/export_figure.py examples/build_time_series.py output/synthetic_custom --preset minimal --style-override examples/personal.mplstyle --colors "#28578A" "#9F375D" --width-mm 105 --height-mm 68 --dpi 300 --transparent
+```
+
+可选 `--column single|double` 或 `--width-mm`。显式尺寸覆盖构图尺寸，未指定的方向沿用原图。默认样式文件中的 `savefig.dpi` 和 `savefig.transparent` 可由 `--dpi` 和 `--transparent` / `--no-transparent` 覆盖。按需重复 `--format`。自定义色序影响自动取色的曲线和 `group_styles`，构图代码显式指定的属性优先。自定义构图时在同一上下文内完成创建、绘制和导出。
+
 ## 环境与接口
 
 用当前项目的 Python 3.11 或更新版本的虚拟环境，从 Skill 根目录的 `requirements.txt` 安装。基础绘图与默认格式验证可安装 `matplotlib pandas Pillow pypdf defusedxml`。可选 `SciencePlots` 用于基础样式，`mpltern` 用于三元投影，`openpyxl`/`xlrd` 读 Excel，`scipy` 读传统 MAT，`h5py` 读 HDF5。PCA、拟合或特定格式可按实际需要增加包并在项目中记录所用版本。[SciencePlots](https://github.com/garrettj403/SciencePlots) · [mpltern](https://pypi.org/project/mpltern/)
 
-- `python <skill>/scripts/inspect_data.py <file> [<file> ...]` 输出 JSON，不写原数据。用 `--encoding`、`--delimiter`、`--header absent|present`、`--skiprows` 明确文本格式。默认把空字段当缺失，仪器哨兵值需根据文档按项目处理。Excel 默认报告所有工作表。`--dataset` 选择 MAT/HDF5 表或数组，`--json-key` 选择顶层键。XML 支持简单行记录，可指定 `--xml-row-tag`。`--help` 列出接口。复杂结构、带引用的 v7.3 MAT、二进制厂商格式先查格式规范，再使用相应解析器。记录工作表、数组地址、解析参数与行序。
+- `python <skill>/scripts/inspect_data.py <file> [<file> ...]` 输出 JSON，不写原数据。用 `--encoding`、`--delimiter`、`--header absent|present`、`--skiprows` 明确文本格式。Excel 同样支持 `--header` 和 `--skiprows`，按表报告表头判断。纯数字标题用 `--header present`，混合类型的无标题记录用 `--header absent`。默认把空字段当缺失，仪器哨兵值需根据文档按项目处理。Excel 默认报告所有工作表。`--dataset` 选择 MAT/HDF5 表或数组，`--json-key` 选择顶层键。XML 支持简单行记录，可指定 `--xml-row-tag`。`--help` 列出接口。复杂结构、带引用的 v7.3 MAT、二进制厂商格式先查格式规范，再使用相应解析器。记录工作表、数组地址、解析参数与行序。
 - 在生成脚本中把 `<skill>/scripts` 加入 `sys.path`，调用 `publication_style('origin')`，在上下文内构图和导出。`figure_size('single', height_mm=65)` 返回英寸。用 `preset='nature'` 切换期刊宽度。`style_override` 接受本地可信 `.mplstyle` 或 rc 字典。使用 `layout='constrained'`，避免导出时用紧边界裁剪改变纸面尺寸。用 `group_styles` 固定组间映射，组合图用 `panel_letters`，自动字符只需覆盖数据面板。
 - `export_figure(fig, dest, formats=('png','pdf','svg'), dpi=600, protected_sources=sources)` 接受无扩展名路径。默认拒绝覆盖已有图件。`overwrite=True` 仅用于同一任务的已知生成物。可指定 `tiff`。报告中附 `plot_metadata.json`。脚本引用用户保留的数据，并随交付复制所需自有助手及样式、写出依赖版本，避免重跑依赖另一台机器的绝对路径。
-- `python <skill>/scripts/validate_figure.py <files> --dpi 600 --width-mm 89` 检查可读性、规格和一致性。构图后用 `audit_figure(fig)` 定位潜在裁切、缺标签等问题，特殊坐标系可排除笛卡尔检查。打开导出的 PNG 和需要的矢量成品，检查布局、图例、重叠、颜色/灰阶识别、标签、缺失间断、面板对齐和期刊尺寸。验证器只报告部分机械检查，人工核实科学表达及出版可读性。
+- `python <skill>/scripts/validate_figure.py <files> --dpi 600 --width-mm 89` 检查可读性、规格和一致性。构图后用 `audit_figure(fig)` 定位潜在裁切、缺标签等问题，也会提示相邻刻度文字重叠和图外文字。特殊坐标系可排除笛卡尔检查。打开导出的 PNG 和需要的矢量成品，检查布局、图例、重叠、颜色/灰阶识别、标签、缺失间断、面板对齐和期刊尺寸。验证器只报告部分机械检查，人工核实科学表达及出版可读性。

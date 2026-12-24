@@ -1,22 +1,31 @@
 figure.facecolor: white
-figure.figsize: 3.503937, 2.56
+figure.figsize: 3.5039370078740157, 2.5590551181102366
 figure.dpi: 140
-savefig.facecolor: white
+figure.constrained_layout.w_pad: 0.07
+figure.constrained_layout.h_pad: 0.065
+savefig.facecolor: auto
 savefig.dpi: 600
 savefig.bbox: standard
 savefig.transparent: False
 axes.facecolor: white
-axes.edgecolor: black
-axes.linewidth: 0.9
+axes.edgecolor: 262B32
+axes.linewidth: 0.85
+axes.axisbelow: True
+axes.xmargin: 0.055
+axes.ymargin: 0.085
 axes.grid: False
+grid.color: CED5DD
+grid.linewidth: 0.5
+grid.alpha: 0.65
 axes.spines.left: True
 axes.spines.bottom: True
 axes.spines.right: True
 axes.spines.top: True
-axes.labelcolor: black
+axes.labelcolor: 181E25
 axes.labelsize: 9
 axes.titlesize: 10
-axes.labelpad: 4
+axes.labelpad: 4.5
+axes.titlepad: 5
 axes.unicode_minus: True
 axes.formatter.use_mathtext: False
 xtick.direction: in
@@ -33,21 +42,31 @@ xtick.minor.size: 2
 ytick.minor.size: 2
 xtick.major.width: 0.8
 ytick.major.width: 0.8
-xtick.color: black
-ytick.color: black
+xtick.minor.width: 0.55
+ytick.minor.width: 0.55
+xtick.color: 262B32
+ytick.color: 262B32
 font.family: sans-serif
 font.sans-serif: Arial, Helvetica, Liberation Sans, DejaVu Sans
 font.serif: Times New Roman, Liberation Serif, DejaVu Serif
 font.size: 9
-text.color: black
+text.color: 181E25
 text.usetex: False
 mathtext.fontset: dejavusans
 lines.linewidth: 1.4
 lines.markersize: 4
+lines.solid_capstyle: round
+lines.dash_capstyle: butt
+lines.dashed_pattern: 4, 2
+lines.markeredgewidth: 0.8
 errorbar.capsize: 2
 legend.fontsize: 8
 legend.frameon: False
-legend.handlelength: 1.7
+legend.handlelength: 1.9
+legend.handletextpad: 0.55
+legend.labelspacing: 0.4
+legend.columnspacing: 1.15
+legend.borderaxespad: 0.45
 image.cmap: cividis
 pdf.fonttype: 42
 ps.fonttype: 42
