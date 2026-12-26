@@ -168,6 +168,23 @@ npx skills update scientific-plotting --project
 npx skills update scientific-plotting --global
 ```
 
+### Check skill discovery / 确认识别结果
+
+Open the directory where you ran the installer. The checks below use project paths, relative to that directory. A successful installation verifies the files. To test an agent, ask it to inspect the bundled synthetic CSV and produce a figure using the Skill.
+
+| Agent | Project location | How to check |
+| --- | --- | --- |
+| [Codex](https://learn.chatgpt.com/docs/build-skills) | `.agents/skills/` | Select `$scientific-plotting` from the skill picker. |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/` | Enter `/scientific-plotting` with a plotting request. |
+| [OpenCode](https://opencode.ai/docs/skills/) | `.agents/skills/` | Ask the agent to load `scientific-plotting` and identify its `SKILL.md`. |
+| [OpenClaw](https://docs.openclaw.ai/tools/skills) | `skills/` or `.agents/skills/` in its configured workspace | Run `openclaw skills info scientific-plotting --json`. Check the path and `eligible` flag. |
+| [Gemini CLI](https://geminicli.com/docs/cli/skills/) | `.agents/skills/` | Use `/skills list` in the session. |
+| [Cursor](https://cursor.com/docs/context/skills) | `.agents/skills/` | Look for `scientific-plotting` in the agent's skill list. |
+
+OpenClaw 使用自定义 `OPENCLAW_STATE_DIR` 时会跳过个人目录 `~/.agents/skills`。先核对实际工作区和当前配置的状态目录。可在该工作区安装，或将其受管目录 `<state>/skills/scientific-plotting` 链接到已审查的 Skill 源目录。保留已有同名入口，确认路径后再决定是否调整。[OpenClaw discovery rules](https://docs.openclaw.ai/tools/skills) · [Symlink settings](https://docs.openclaw.ai/tools/skills-config)
+
+> 使用 scientific-plotting 检查技能自带的 `examples/synthetic_time_series.csv`，给我一张带单位的时间序列图和重跑脚本，输出到当前项目的新目录。
+
 ## Set up Python
 
 Use Python 3.11 or newer. Install the Skill dependencies into your project's virtual environment. The package directory below is the Skills CLI project installation path. For a global or manual install, substitute the actual directory containing `SKILL.md`.
