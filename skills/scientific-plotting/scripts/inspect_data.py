@@ -1,21 +1,20 @@
-"""Read raw research tables and describe their structure without editing them."""
+"""Inspect scientific data without editing input files. Emit one JSON result per file."""
 
 import argparse
-import csv
+import codecs
 import hashlib
-import io
 import json
+import math
 import sys
 from pathlib import Path
-from xml.etree.ElementTree import ParseError
-from zipfile import BadZipFile
 
 import numpy as np
 import pandas as pd
 
-
-TEXT_EXTENSIONS = {".csv", ".tsv", ".txt", ".dat"}
-SUPPORTED = TEXT_EXTENSIONS | {".xlsx", ".xls", ".json", ".xml", ".mat", ".h5", ".hdf5", ".npy"}
+if __package__:
+    from .table_io import SUPPORTED, TEXT_EXTENSIONS, read_tables, text_reader
+else:
+    from table_io import SUPPORTED, TEXT_EXTENSIONS, read_tables, text_reader
 
 
 def sha256_file(path):
@@ -23,235 +22,103 @@ def sha256_file(path):
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def _decode(path, encoding):
-    raw = path.read_bytes()
-    if encoding is None:
-        if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
-            encoding = "utf-32"
-        elif raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-            encoding = "utf-16"
-        elif b"\x00" in raw[:4096]:
-            raise ValueError("Possible binary or BOM-less UTF-16/32 file. Specify --encoding or use a format reader.")
-        else:
-            encoding = "utf-8-sig"
-    return raw.decode(encoding), encoding
+def _distinct(series):
+    """Fast native counts for homogeneous scalars. Preserve identity of mixed/nested records."""
+    if series.dtype == object and pd.api.types.infer_dtype(series, skipna=True) not in {"string", "bytes", "integer"}:
+        return int(series.map(repr).nunique())
+    return int(series.nunique(dropna=True))
 
 
-def _guess_delimiter(sample, suffix):
-    try:
-        return csv.Sniffer().sniff(sample, delimiters=",\t;|").delimiter
-    except csv.Error:
-        if suffix == ".csv":
-            return ","
-        if suffix == ".tsv":
-            return "\t"
-        first_line = sample.splitlines()[0]
-        for delimiter in ("\t", ";", ",", "|"):
-            if delimiter in first_line:
-                return delimiter
-        return "whitespace" if len(first_line.split()) > 1 else ","
+def _number(value):
+    if isinstance(value, (int, np.integer)):
+        return int(value)
+    return float(value)
 
 
-def _numeric_text(value):
-    try:
-        float(value)
-    except (TypeError, ValueError):
-        return False
-    return True
+def _add_extrema(result, low, high):
+    for name, raw in (("min", low), ("max", high)):
+        value = _number(raw)
+        result[name] = value
+        if isinstance(value, int) and abs(value) >= 2 ** 53:
+            result[name + "_exact"] = str(value)
 
 
-def _has_header(first_row, header):
-    if header not in {"auto", "present", "absent"}:
-        raise ValueError("Header must be auto, present, or absent")
-    nonempty = [value for value in first_row if not pd.isna(value) and str(value).strip()]
-    guessed_absent = bool(nonempty) and all(_numeric_text(value) for value in nonempty)
-    return header == "present" or (header == "auto" and not guessed_absent)
+def _midpoint(values):
+    """Median of finite values without summing two near-limit floating point numbers."""
+    mid = len(values) // 2
+    left = (len(values) - 1) // 2
+    order = np.partition(values, [left, mid])
+    a, b = _number(order[left]), _number(order[mid])
+    if a == b:
+        return a
+    if isinstance(a, int) and isinstance(b, int):
+        total = a + b
+        if total % 2 == 0:
+            return total // 2
+        if abs(total) >= 2 ** 53:
+            return ("-" if total < 0 else "") + str(abs(total) // 2) + ".5"
+    summed = a + b
+    return summed * 0.5 if math.isfinite(summed) else a * 0.5 + b * 0.5
 
 
-def _text_table(path, *, encoding=None, delimiter=None, header="auto", skiprows=0):
-    content, encoding = _decode(path, encoding)
-    if skiprows < 0:
-        raise ValueError("--skiprows must be nonnegative")
-    content = "".join(content.splitlines(keepends=True)[skiprows:])
-    if not content.strip():
-        raise ValueError("No text records after skipping the preamble")
-    sample = content.lstrip("\r\n")
-    delimiter = "\t" if delimiter in {"tab", r"\t"} else delimiter
-    delimiter = delimiter or _guess_delimiter(sample[:65536], path.suffix.lower())
-    separator = r"\s+" if delimiter == "whitespace" else delimiter
-    if delimiter != "whitespace" and len(delimiter) != 1:
-        raise ValueError("Specify one delimiter character, tab, or whitespace")
-    first_row = sample.splitlines()[0].split() if delimiter == "whitespace" else next(csv.reader(io.StringIO(sample), delimiter=delimiter))
-    has_header = _has_header(first_row, header)
-    leading_blank_lines = 0
-    if has_header:
-        leading_blank_lines = content[:len(content) - len(sample)].count("\n")
-        content = sample
-    # Check record widths before pandas can infer an implicit index or truncate a field.
-    if delimiter != "whitespace":
-        for row in csv.reader(io.StringIO(content), delimiter=delimiter, strict=True):
-            if row and len(row) != len(first_row):
-                raise ValueError(f"Ragged record ({len(row)} fields, expected {len(first_row)}). Check delimiter and preamble.")
+def _numeric(series, present, result, offset=0):
+    """Return finite observations and their order, leaving censored and missing data untouched."""
+    if (present.empty or pd.api.types.is_bool_dtype(present) or pd.api.types.is_complex_dtype(present)
+            or pd.api.types.is_datetime64_any_dtype(present) or pd.api.types.is_timedelta64_dtype(present)):
+        return None
+    if pd.api.types.is_numeric_dtype(present):
+        values = present.to_numpy()
     else:
-        for line in content.splitlines():
-            if line.strip() and len(line.split()) != len(first_row):
-                raise ValueError("Ragged whitespace-delimited records. Set the correct parser options.")
-    frame = pd.read_csv(
-        io.StringIO(content), sep=separator, header=0 if has_header else None,
-        skip_blank_lines=False, keep_default_na=False, na_values=[""],
-    )
-    if not has_header:
-        frame.columns = [f"column_{i + 1}" for i in range(frame.shape[1])]
-    notes = []
-    if header == "auto":
-        notes.append("Header estimated from the first record. Override for mixed headerless data or numeric column titles.")
-    if has_header and list(frame.columns) != first_row:
-        notes.append("The parser assigned names to blank or duplicate column headers. Verify original column positions.")
-    return {"table": frame}, {
-        "encoding": encoding, "delimiter": delimiter, "header": "present" if has_header else "absent",
-        "skiprows": skiprows, "leading_blank_lines_before_header": leading_blank_lines,
-        "original_first_record": first_row, "notes": notes,
-    }
+        # Use Python float conversion for mixed textual data to avoid rounding small decimal tokens to zero.
+        def parse(token):
+            try:
+                return float(token)
+            except (ValueError, TypeError, OverflowError):
+                return np.nan
+
+        values = np.fromiter((parse(v) for v in present), dtype=float, count=len(present))
+        rejected = np.isnan(values)
+        if rejected.any():
+            bad = np.flatnonzero(rejected)
+            rows = np.flatnonzero(series.notna().to_numpy())[bad[:5]]
+            result["non_numeric_observed"] = len(bad)
+            result["examples"] = list(dict.fromkeys(str(present.iloc[k])[:100] for k in bad[:5]))
+            result["non_numeric_rows"] = [offset + int(row) + 1 for row in rows]
+    accepted = ~np.isnan(values)
+    finite = np.isfinite(values)
+    result["numeric_observed"] = int(accepted.sum())
+    result["nonfinite"] = int((accepted & ~finite).sum())
+    if result["nonfinite"]:
+        indexes = np.flatnonzero(accepted & ~finite)[:5]
+        result["nonfinite_rows"] = [offset + int(row) + 1 for row in np.flatnonzero(series.notna())[indexes]]
+    return values[finite]
 
 
-def _array_table(value):
-    array = np.asarray(value)
-    if array.dtype.names and array.ndim == 1:
-        return pd.DataFrame.from_records(array)
-    if array.ndim not in (1, 2) or array.dtype.names or array.dtype.hasobject:
-        raise ValueError(f"Array shape {array.shape} and dtype {array.dtype} require a project-specific reader")
-    count = 1 if array.ndim == 1 else array.shape[1]
-    return pd.DataFrame(array, columns=[f"column_{i + 1}" for i in range(count)])
-
-
-def _array_source(path, dataset):
-    suffix = path.suffix.lower()
-    if suffix == ".npy":
-        return {"array": _array_table(np.load(path, allow_pickle=False))}, {"allow_pickle": False}
-    if suffix == ".mat":
-        from scipy.io import loadmat, whosmat
-
-        if not dataset:
-            return {}, {"available_datasets": [
-                {"name": name, "shape": shape, "type": dtype} for name, shape, dtype in whosmat(path)
-            ], "notes": ["Select a variable with --dataset. Read MATLAB v7.3 containers as HDF5 where the dataset semantics are known."]}
-        return {dataset: _array_table(loadmat(path, variable_names=[dataset])[dataset])}, {"dataset": dataset}
-    import h5py
-
-    with h5py.File(path, "r") as handle:
-        if dataset:
-            # Resolve only hard links inside the supplied file.
-            node = handle
-            for part in dataset.strip("/").split("/"):
-                if not isinstance(node, h5py.Group) or not isinstance(node.get(part, getlink=True), h5py.HardLink):
-                    raise ValueError("HDF5 --dataset must resolve through internal hard links")
-                node = node[part]
-            if not isinstance(node, h5py.Dataset) or node.is_virtual or node.external:
-                raise ValueError("Select a regular internal HDF5 dataset")
-            return {dataset: _array_table(node[...])}, {"dataset": dataset}
-        entries = []
-
-        def describe(name, item):
-            if isinstance(item, h5py.Dataset):
-                entries.append({"name": name, "shape": item.shape, "dtype": str(item.dtype)})
-
-        handle.visititems(describe)
-    return {}, {"available_datasets": entries, "notes": ["Select a dataset with --dataset."]}
-
-
-def _xml_table(path, row_tag):
-    from defusedxml.ElementTree import parse
-
-    root = parse(path, forbid_dtd=True).getroot()
-    rows = [node for node in root.iter() if node.tag == row_tag] if row_tag else list(root)
-    records = []
-    for row in rows:
-        record = {}
-        for cell in row:
-            if len(cell) or cell.tag in record:
-                raise ValueError("XML needs one level of unique leaf fields per row")
-            record[cell.tag] = cell.text
-        if not record or row.attrib or any(cell.attrib for cell in row):
-            raise ValueError("Unsupported XML row schema. Specify a row tag or use a project-specific parser.")
-        records.append(record)
-    if not records:
-        raise ValueError("No XML rows found")
-    return {row_tag or "records": pd.DataFrame(records)}, {"row_tag": row_tag}
-
-
-def read_tables(path, *, encoding=None, delimiter=None, header="auto", skiprows=0,
-                sheet=None, dataset=None, json_key=None, xml_row_tag=None):
-    """Return insertion-ordered tables and parser metadata. No science transformations."""
-    path = Path(path)
-    suffix = path.suffix.lower()
-    if suffix in TEXT_EXTENSIONS:
-        return _text_table(path, encoding=encoding, delimiter=delimiter, header=header, skiprows=skiprows)
-    if suffix in {".xlsx", ".xls"}:
-        if skiprows < 0:
-            raise ValueError("--skiprows must be nonnegative")
-        tables, headers = {}, {}
-        with pd.ExcelFile(path, engine="openpyxl" if suffix == ".xlsx" else "xlrd") as workbook:
-            names = workbook.sheet_names if sheet is None else [sheet]
-            for name in names:
-                kwargs = dict(skiprows=skiprows, keep_default_na=False, na_values=[""])
-                preview = workbook.parse(name, header=None, nrows=1, dtype=object, **kwargs)
-                first_row = [] if preview.empty else preview.iloc[0].tolist()
-                present = _has_header(first_row, header)
-                frame = workbook.parse(name, header=0 if present else None, **kwargs)
-                if not present:
-                    frame.columns = [f"column_{i + 1}" for i in range(frame.shape[1])]
-                tables[name] = frame
-                headers[name] = "empty" if not first_row else ("present" if present else "absent")
-        notes = ["Header estimated per sheet. Override for numeric headers or mixed headerless records."] if header == "auto" else []
-        return tables, {"sheets": names, "headers": headers, "skiprows": skiprows, "notes": notes}
-    if suffix == ".json":
-        contents, used_encoding = _decode(path, encoding)
-        value = json.loads(contents)
-        if json_key is not None:
-            value = value[json_key]
-        if isinstance(value, list) and all(isinstance(row, dict) for row in value):
-            frame = pd.DataFrame.from_records(value)
-        elif isinstance(value, dict) and value and all(isinstance(column, list) for column in value.values()):
-            frame = pd.DataFrame(value)
-        else:
-            raise ValueError("Expected record objects or an object of column arrays. Select a known --json-key if needed.")
-        return {json_key or "records": frame}, {"encoding": used_encoding, "json_key": json_key}
-    if suffix == ".xml":
-        return _xml_table(path, xml_row_tag)
-    if suffix in {".mat", ".h5", ".hdf5", ".npy"}:
-        return _array_source(path, dataset)
-    raise ValueError(f"Unsupported extension {suffix!r}; check the file format and instrument schema")
-
-
-def _profile_column(series):
+def _profile_column(series, *, protected_text=False):
     present = series.dropna()
-    result = {"dtype": str(series.dtype), "missing": int(series.isna().sum())}
-    if present.empty:
+    result = {"dtype": str(series.dtype), "missing": int(series.isna().sum()), "distinct_observed": _distinct(present)}
+    if protected_text:
+        result["role"] = "text"
+        result["examples"] = [str(v)[:100] for v in present.unique()[:5]]
         return result
-    # repr can represent nested JSON values without guessing how to flatten them.
-    result["distinct_observed"] = int(present.map(repr).nunique())
-    if pd.api.types.is_bool_dtype(present) or pd.api.types.is_complex_dtype(present) or pd.api.types.is_datetime64_any_dtype(present):
+    finite = _numeric(series, present, result)
+    if finite is None or not finite.size:
         return result
-    numeric = pd.to_numeric(present, errors="coerce")
-    parsed = numeric.notna()
-    result["numeric_observed"] = int(parsed.sum())
-    if not parsed.all():
-        result["non_numeric_observed"] = int((~parsed).sum())
-        result["examples"] = list(dict.fromkeys(str(value)[:100] for value in present.head(5)))
-        return result
-    values = numeric.to_numpy(dtype=float)
-    finite = values[np.isfinite(values)]
-    result["nonfinite"] = int(len(values) - len(finite))
-    if finite.size:
-        result.update(min=float(finite.min()), max=float(finite.max()), median=float(np.median(finite)))
-        result["monotonic_non_decreasing"] = bool(np.all(finite[:-1] <= finite[1:]))
-        result["monotonic_non_increasing"] = bool(np.all(finite[:-1] >= finite[1:]))
+    _add_extrema(result, finite.min(), finite.max())
+    result["median"] = _midpoint(finite)
+    result["monotonic_non_decreasing"] = bool(np.all(finite[:-1] <= finite[1:]))
+    result["monotonic_non_increasing"] = bool(np.all(finite[:-1] >= finite[1:]))
     if finite.size >= 4:
-        q1, q3 = np.quantile(finite, [0.25, 0.75])
-        spread = q3 - q1
-        if np.isfinite(spread) and spread > 0:
-            outside = (finite < q1 - 1.5 * spread) | (finite > q3 + 1.5 * spread)
-            result["iqr_1_5_candidates"] = int(outside.sum())
+        # Shift a narrow range of large integers to an exactly representable scale before quantiles.
+        sample = finite
+        if np.issubdtype(finite.dtype, np.integer) and int(finite.max()) - int(finite.min()) < 2 ** 53:
+            sample = finite - finite.min()
+        with np.errstate(invalid="ignore", over="ignore"):
+            q1, q3 = np.quantile(sample, [0.25, 0.75])
+            spread = q3 - q1
+            if np.isfinite(spread) and spread > 0:
+                outside = (sample < q1 - 1.5 * spread) | (sample > q3 + 1.5 * spread)
+                result["iqr_1_5_candidates"] = int(outside.sum())
     return result
 
 
@@ -260,12 +127,90 @@ def profile_table(frame):
         duplicates = int(frame.duplicated().sum()) if frame.shape[1] else 0
     except TypeError:
         duplicates = None  # Nested/unhashable records require domain-aware comparison.
+    protected = set(frame.attrs.get("protected_text", ()))
     return {
         "rows": len(frame), "columns": frame.shape[1], "duplicate_rows_after_first": duplicates,
         "fields": [
-            {"name": str(name), **_profile_column(series)} for name, series in frame.items()
+            {"name": str(name), **_profile_column(series, protected_text=name in protected)}
+            for name, series in frame.items()
         ],
     }
+
+
+def _update_chunk(state, series, offset):
+    state["missing"] += int(series.isna().sum())
+    if state.get("role") == "text":
+        entries = [str(v)[:100] for v in series.dropna().unique()[:5]]
+        state["examples"] = list(dict.fromkeys(state.get("examples", []) + entries))[:5]
+        return
+    part = {}
+    values = _numeric(series, series.dropna(), part, offset)
+    for field in ("non_numeric_observed", "numeric_observed", "nonfinite"):
+        state[field] = state.get(field, 0) + part.get(field, 0)
+    for field in ("non_numeric_rows", "nonfinite_rows", "examples"):
+        if field in part:
+            state[field] = (state.get(field, []) + part[field])[:5]
+    if values is None or not values.size:
+        return
+    start = _number(values[0])
+    previous = state.get("_previous", start)
+    low, high = _number(values.min()), _number(values.max())
+    _add_extrema(state, min(state.get("min", low), low), max(state.get("max", high), high))
+    state["monotonic_non_decreasing"] = (state.get("monotonic_non_decreasing", True) and previous <= start
+                                          and bool(np.all(values[:-1] <= values[1:])))
+    state["monotonic_non_increasing"] = (state.get("monotonic_non_increasing", True) and previous >= start
+                                          and bool(np.all(values[:-1] >= values[1:])))
+    state["_previous"] = _number(values[-1])
+
+
+def _stream_profile(path, chunk_size, options):
+    if path.suffix.lower() not in TEXT_EXTENSIONS:
+        raise ValueError("--chunk-size is for delimited files. Use --row-start and --row-count for HDF5/NPY.")
+    if options.get("row_count") is not None or options.get("row_start"):
+        raise ValueError("--chunk-size cannot be combined with an array row selection")
+    keys = ("encoding", "delimiter", "header", "skiprows", "text_columns", "decimal")
+    with text_reader(path, chunk_size=chunk_size, **{k: options[k] for k in keys if k in options}) as (reader, info):
+        fields = [{"name": name, "missing": 0} for name in info["columns"]]
+        for field in fields:
+            if field["name"] in info["text_columns"]:
+                field["role"] = "text"
+        total = 0
+        for chunk in reader:
+            for state, (_, series) in zip(fields, chunk.items()):
+                _update_chunk(state, series, total)
+            total += len(chunk)
+        for field in fields:
+            field.pop("_previous", None)
+        info.update(chunk_size=chunk_size, mode="streaming", sampled=False,
+                    omitted=["duplicate_rows_after_first", "distinct_observed", "median", "iqr_1_5_candidates"])
+        info["notes"].append("All rows scanned. Global counts of duplicates/distinct values and quantiles omitted. "
+                             "Order checks compare successive finite values across chunks.")
+    return info, {"table": dict(rows=total, columns=len(fields), fields=fields, duplicate_rows_after_first=None)}
+
+
+def inspect_file(path, *, chunk_size=None, **options):
+    """Isolate errors at the input boundary, including parser-specific and serialization failures."""
+    record = {"path": str(path)}
+    phase = "hash"
+    try:
+        record["path"] = str(path.resolve())
+        record["sha256"] = sha256_file(path)
+        phase = "read"
+        if chunk_size is not None:
+            parsing, profiles = _stream_profile(path, chunk_size, options)
+        else:
+            tables, parsing = read_tables(path, **options)
+            phase = "profile"
+            profiles = {name: profile_table(table) for name, table in tables.items()}
+        phase = "serialize"
+        result = {**record, "parsing": parsing, "tables": profiles}
+        json.dumps(result, allow_nan=False)
+        return result
+    except Exception as error:
+        # Reader backends have unrelated error hierarchies. Do not let one bad input hide valid files.
+        record.update(error=str(error) or type(error).__name__, exception=type(error).__name__, stage=phase,
+                      hint="Check parser options, column names and file integrity. No input was modified.")
+        return record
 
 
 def main():
@@ -279,22 +224,25 @@ def main():
     parser.add_argument("--dataset", help="MAT variable or HDF5 dataset path")
     parser.add_argument("--json-key")
     parser.add_argument("--xml-row-tag")
+    parser.add_argument("--text-column", dest="text_columns", action="append", default=[],
+                        help="Keep a CSV, JSON or Excel column as text. Repeat for several columns.")
+    parser.add_argument("--decimal", choices=(".", ","), default=".", help="Numeric decimal separator for text files")
+    parser.add_argument("--row-start", type=int, default=0, help="Zero-based first HDF5/NPY row")
+    parser.add_argument("--row-count", type=int, help="Read at most this many HDF5/NPY rows")
+    parser.add_argument("--chunk-size", type=int, help="Inspect all delimited rows with bounded chunks, omit quantiles")
     options = vars(parser.parse_args())
     files = options.pop("files")
-    results = []
-    errors = []
-    for path in files:
-        record = {"path": str(path.resolve())}
-        try:
-            record["sha256"] = sha256_file(path)
-            tables, parsing = read_tables(path, **options)
-            record.update(parsing=parsing, tables={name: profile_table(table) for name, table in tables.items()})
-        except (OSError, ValueError, KeyError, ImportError, RuntimeError, ParseError, csv.Error, BadZipFile) as error:
-            record["error"] = str(error)
-            errors.append(str(path))
-        results.append(record)
+    try:
+        if options["encoding"]:
+            codecs.lookup(options["encoding"])
+        if options["chunk_size"] is not None and options["chunk_size"] < 1:
+            raise ValueError("--chunk-size must be positive")
+    except (LookupError, ValueError) as error:
+        print(json.dumps({"files": [], "stage": "options", "error": str(error)}))
+        return 1
+    results = [inspect_file(path, **options) for path in files]
     print(json.dumps({"files": results}, indent=2, allow_nan=False))
-    return int(bool(errors))
+    return int(any("error" in row for row in results))
 
 
 if __name__ == "__main__":

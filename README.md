@@ -4,7 +4,7 @@ Turn experimental, simulated, or model data into publication figures with a natu
 
 上传数据，说明想比较什么，`scientific-plotting` 会检查数据、选择图型并生成可重跑的 Python 脚本。默认交付 **600 DPI PNG、PDF 和 SVG**，无需安装 OriginPro。
 
-[三种风格 · Styles](#styles)  ·  [七类图件 · Gallery](#gallery)  ·  [安装 · Install](#install-with-the-skills-cli)  ·  [Python 环境](#set-up-python)  ·  [独立运行 · CLI](#run-without-an-agent)
+[三种风格 · Styles](#styles)  ·  [七类图件 · Gallery](#gallery)  ·  [扩展示例 · More](#more-scientific-examples)  ·  [安装 · Install](#install-with-the-skills-cli)  ·  [Python 环境](#set-up-python)  ·  [独立运行 · CLI](#run-without-an-agent)
 
 ## Scope / 适用范围
 
@@ -129,6 +129,23 @@ After setup, attach the linked CSV and [metadata](docs/gallery/data/synthetic_me
 
 [回到图库 · Back to gallery](#gallery) · [全部合成数据 · All synthetic inputs](docs/gallery/data)
 
+## More scientific examples
+
+**六种扩展图 · Synthetic case studies**　[Python 生成器](examples/domain_examples.py) · [数值和成图验收](tests/test_domains.py) · [复跑方法](docs/reproducibility.md)
+
+[<img src="docs/synthetic-domains.png" alt="Synthetic battery capacity and Coulombic efficiency, LSV, DRT, XPS, PCA scores and feasible Pareto set" width="760">](docs/synthetic-domains.png)
+
+| 面板 · Panel | 自然语言示例 · Example request |
+| --- | --- |
+| a · 电池循环 | 比较放电比容量和库仑效率。按同一循环的放电量除以充电量计算，两个面板共用循环轴，未测的循环保留断口。<br>Show discharge capacity and same-cycle Coulombic efficiency on aligned axes. Leave missing cycles open. |
+| b · LSV | 按采集顺序画电流随电位的变化，注明已知的参比电极，保留局部峰。<br>Plot current against potential in acquisition order. Keep the local peak and the documented reference. |
+| c · DRT | 这是已经计算好的 DRT，横轴是弛豫时间，纵轴按 ln τ 定义。请在对数时间轴上显示原始分布。<br>Show the supplied distribution per unit ln τ on a logarithmic relaxation-time axis. |
+| d · XPS | 按结合能从高到低显示谱线，不平滑，不添加峰归属。<br>Show the spectrum from high to low binding energy, preserving the raw intensity and peak positions. |
+| e · PCA | 比较四个量纲不同的指标。按样本标准差缩放，报告解释方差，并导出得分和载荷。<br>Standardize the four features, then report explained variance, scores and component vectors. |
+| f · Pareto | 成本越低越好，比容量越高越好。只在可行配方中找非支配点，图中保留被排除的候选。<br>Minimize cost and maximize capacity among feasible candidates. Show the excluded observations separately. |
+
+六个面板均由确定性的合成样例生成。模型判断图型和科学语义，Python 检查文件、数据及渲染。用户可以要求不同的图型或表现方式。The examples illustrate choices for known inputs. The reusable readers and exporters do not impose these charts on unrelated data.
+
 ## Install with the Skills CLI
 
 Use Node.js 22.20 or later. From your project directory, run the interactive installer and select the agents you use. [Vercel Skills CLI reference](https://github.com/vercel-labs/skills/blob/main/docs/commands.md)
@@ -189,6 +206,16 @@ python .agents/skills/scientific-plotting/scripts/export_figure.py .agents/skill
 
 Choose a preset, pass a trusted local `.mplstyle` file, or describe a reference figure. Explicit CLI settings override the corresponding style values. Use `group_styles(..., overrides=...)` for per-sample changes and keep the same mapping across panels. The [Python example](skills/scientific-plotting/references/journal-guidelines.md) shows how to combine these options. Run the regression tests from a repository checkout with `python -m unittest discover -s tests -v`.
 
+### Reuse your preferences / 记住项目偏好
+
+> 保留蓝色的 A，把 B 改为紫色虚线。以后这个项目的图默认使用中文标签，另外保存一张透明背景 PNG。
+
+Use `python .agents/skills/scientific-plotting/scripts/plot_utils.py --init-preferences scientific-plotting.json` in your project to create the [editable template](skills/scientific-plotting/examples/project-preferences.json). Existing files are preserved. Inspect the template before using it.
+
+CLI 默认只读取当前目录的 `scientific-plotting.json`。单次参数优先。用 `--preferences 文件路径` 指定配置，`--no-preferences` 暂停加载。可保存颜色、具名样品样式、字体、尺寸、格式和语言提示。翻译标签由 Agent 或构图脚本完成。自动字体回退依赖本机已安装的字体。
+
+Use `--report` for a companion JSON with fonts, axes, diagnostics and file hashes. Add `--strict` to stop publication on warnings or validation errors. Use `--auto-layout` when a legend or tick labels may be repositioned. Request an additional transparent PNG with `--also-transparent-png`. Always inspect rendered images and any deliberately zoomed axes.
+
 ## Run without an agent
 
 With the virtual environment active, use the bundled synthetic data to check installation and export. The commands use forward slashes, which Python accepts on Windows.
@@ -205,3 +232,19 @@ For your own figure, pass a trusted Python builder that defines `build_figure()`
 ## Repository layout
 
 The installable Skill lives in [skills/scientific-plotting](skills/scientific-plotting/). Its bundled time series supports the standalone CLI example. The [gallery images and synthetic inputs](docs/gallery/) live separately in this repository and can be downloaded for the prompts above.
+
+## Reproducibility and quality / 复现与质量保障
+
+从仓库根目录运行以下命令。仅安装 Skill 时，图库和测试不随安装包下载。
+
+```sh
+python -m pip install -r requirements.in -r tests/requirements.in
+python -m unittest discover -s tests -v
+python examples/rebuild_gallery.py --output output/gallery
+python tests/verify_gallery.py output/gallery
+python examples/domain_examples.py --output output/domains
+```
+
+The gallery build creates 21 regular figures in PNG, PDF and SVG, plus the style comparison. The verification command checks the numerical exports and replays the Origin delivery in a fresh folder. Use new output paths for a repeat run. See [reproduction notes and data diagnostics](docs/reproducibility.md) for the Python 3.11 lock, conventional input schemas, optional settings and platform limits.
+
+[自然语言选图评估 · Agent evaluation](evals/README.md) · [持续集成 · CI](.github/workflows/tests.yml) · [版本记录 · Changelog](CHANGELOG.md) · [MIT License](LICENSE) © 2026 yoimiya-610

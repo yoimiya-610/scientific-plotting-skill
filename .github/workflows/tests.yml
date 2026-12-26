@@ -1,0 +1,63 @@
+name: Scientific plotting checks
+
+on:
+  push:
+    branches:
+      - main
+      - 'codex/verify-scientific-plotting'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.11'
+          - os: windows-latest
+            python: '3.12'
+          - os: macos-latest
+            python: '3.13'
+    env:
+      MPLBACKEND: Agg
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.lock.txt
+            skills/scientific-plotting/requirements.txt
+            tests/requirements.in
+      - name: Install reproducible environment
+        if: matrix.python == '3.11'
+        run: >-
+          python -m pip install --only-binary=:all: --require-hashes -r requirements.lock.txt
+      - name: Install supported dependency ranges
+        if: matrix.python != '3.11'
+        run: >-
+          python -m pip install --only-binary=:all: -r requirements.in -r tests/requirements.in
+      - run: python -m pip check
+      - name: Reader, data integrity, figure, export and packaging tests
+        run: python -m unittest discover -s tests -v
+      - name: Render and verify six synthetic cases
+        run: python examples/domain_examples.py --output output/domains --overview-only
+      - name: Rebuild gallery, check data and replay the delivery
+        if: runner.os == 'Linux'
+        run: |
+          python examples/rebuild_gallery.py --output output/gallery
+          python tests/verify_gallery.py output/gallery
+      - name: Confirm tracked files have not changed
+        run: git diff --exit-code

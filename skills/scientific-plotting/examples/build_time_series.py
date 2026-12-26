@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator
 
 from inspect_data import read_tables
-from plot_utils import figure_size
+from plot_utils import active_preferences, figure_size
 
 
 SOURCE = Path(__file__).with_name("synthetic_time_series.csv")
@@ -25,7 +25,10 @@ def build_figure():
     frame = read_tables(SOURCE, header="present")[0]["table"]
     fig, ax = plt.subplots(figsize=figure_size(), layout="constrained")
     ax.plot(frame["time_s"], frame["potential_v"], marker="o")
-    ax.set(xlabel="Time (s)", ylabel="Potential (V)")
+    if active_preferences().get("language", "").lower().startswith("zh"):
+        ax.set(xlabel="时间 (s)", ylabel="电位 (V)")
+    else:
+        ax.set(xlabel="Time (s)", ylabel="Potential (V)")
     ax.yaxis.set_major_locator(MaxNLocator(5))
     return fig
 

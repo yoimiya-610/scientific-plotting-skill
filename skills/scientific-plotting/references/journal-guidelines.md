@@ -50,3 +50,20 @@ python scripts/export_figure.py examples/build_time_series.py output/synthetic_c
 - 在生成脚本中把 `<skill>/scripts` 加入 `sys.path`，调用 `publication_style('origin')`，在上下文内构图和导出。`figure_size('single', height_mm=65)` 返回英寸。用 `preset='nature'` 切换期刊宽度。`style_override` 接受本地可信 `.mplstyle` 或 rc 字典。使用 `layout='constrained'`，避免导出时用紧边界裁剪改变纸面尺寸。用 `group_styles` 固定组间映射，组合图用 `panel_letters`，自动字符只需覆盖数据面板。
 - `export_figure(fig, dest, formats=('png','pdf','svg'), dpi=600, protected_sources=sources)` 接受无扩展名路径。默认拒绝覆盖已有图件。`overwrite=True` 仅用于同一任务的已知生成物。可指定 `tiff`。报告中附 `plot_metadata.json`。脚本引用用户保留的数据，并随交付复制所需自有助手及样式、写出依赖版本，避免重跑依赖另一台机器的绝对路径。
 - `python <skill>/scripts/validate_figure.py <files> --dpi 600 --width-mm 89` 检查可读性、规格和一致性。构图后用 `audit_figure(fig)` 定位潜在裁切、缺标签等问题，也会提示相邻刻度文字重叠和图外文字。特殊坐标系可排除笛卡尔检查。打开导出的 PNG 和需要的矢量成品，检查布局、图例、重叠、颜色/灰阶识别、标签、缺失间断、面板对齐和期刊尺寸。验证器只报告部分机械检查，人工核实科学表达及出版可读性。
+
+## 项目偏好、可读性与成套交付
+
+CLI 默认只检查当前工作目录的 `scientific-plotting.json`。用 `--preferences path.json` 指定其他文件，`--no-preferences` 忽略当前配置。用户要求长期保存时，可在项目根目录运行下面的命令创建[模板](../examples/project-preferences.json)。已有文件会保留。
+
+```sh
+python <skill>/scripts/plot_utils.py --init-preferences scientific-plotting.json
+python <skill>/scripts/plot_utils.py --preferences scientific-plotting.json
+```
+
+- 模板示范了中文与额外的透明 PNG。无配置时默认英文。可选 `preset`、`column` 或 `width_mm`、`height_mm`、`dpi`、`transparent`、`also_transparent_png`、`formats`、`font_fallback`、`language`、`colors`、`groups` 和 `rc`。JSON 只接受展示属性白名单，见[偏好读取器](../scripts/preferences.py)。可信的本地 Matplotlib 样式用 `--style-override`。私人配置和原始实验数据应留在项目本地。
+- Python API 通过 `publication_style(preferences="scientific-plotting.json")` 显式加载。按预设、项目设置、当前样式覆盖、当前显式参数的顺序处理。样品的具名属性优先于自动色序，单次 `group_styles(..., overrides=...)` 可覆盖项目具名设置。项目设置不更改原值、单位、滤波或计算方法。若要求与期刊标准冲突，说明差异并按需要分开交付两个版本。
+- `active_preferences().get("language", "en")` 是构图脚本可用的语言提示。由构图者翻译科学标签并复核物理量，通用 CLI 不会改写传入的标签。默认追加已安装且覆盖中文的字体及科学符号后备字体。缺字时选用已安装的合适字体并重跑，`--no-font-fallback` 可要求仅用指定字体。检查实际 PDF 和 SVG 在目标机器上的字体替换情况。
+- `grayscale_conflicts(styles, encoding="scatter")` 检查白纸上亮度接近且点型相同的样品，折线用 `line`，点线共用可选 `both`。它仅为印刷预检。对容易混淆的系列可以改点型、在线尾直接标注或用 `fig, panels = facet_axes(samples)` 生成按样品标注的对齐面板。显式要求的颜色保留。
+- `audit_figure(fig)` 检查字形、可见范围、部分线和散点的图例遮挡、标题及刻度。已确认的局部放大应记录轴限和隐藏点数。可用 `improve_layout(fig)` 或 `--auto-layout` 尝试移动遮挡的图例并旋转拥挤的横轴刻度，保留原始数据和范围。再次打开图件核对，不应自动移动用户指定的位置。
+- CLI 的 `--report` 同步写入 `.plot.json`，记录实际字体、偏好、轴限、警告、指定保护输入及输出哈希。`--strict` 在检测到布局、渲染或文件问题时停止发布。可单独加 `--also-transparent-png`。导出前暂存所有格式，遇到可捕获的发布错误时恢复旧文件。若恢复失败，请根据错误中保留的备份路径核查。断电或进程被强制终止仍可能留下部分文件，推荐独立版本目录并避免并发写同名目标。
+- 文件验证器按实际 PDF 裁剪框与页面交集核对可见尺寸，检查空白栅格图及显式隐藏或纯空白的 SVG 文本。复杂 SVG 样式、遮挡、字体替换和语义准确性仍须人工审阅。批量检查 JSON 和视觉审查结果应分开记录。

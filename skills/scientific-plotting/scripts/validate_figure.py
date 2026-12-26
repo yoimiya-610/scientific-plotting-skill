@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 import re
+import warnings
 from pathlib import Path
 
 
@@ -21,6 +22,47 @@ def _tick_overlap(axis, renderer, horizontal):
     return False
 
 
+def _check_data(ax, renderer):
+    """Count finite vertices outside the current view, including a segment crossing a legend."""
+    import numpy as np
+    from matplotlib.collections import PathCollection
+
+    legend = ax.get_legend()
+    box = legend.get_window_extent(renderer) if legend is not None and legend.get_visible() else None
+    if box is not None and not box.overlaps(ax.bbox):
+        box = None
+    covered = False
+    outside = total = 0
+
+    def measure(data, transform, path=None):
+        nonlocal covered, outside, total
+        coords = np.ma.asarray(data, dtype=float).filled(np.nan)
+        finite = coords[np.isfinite(coords).all(axis=1)]
+        if not len(finite):
+            return
+        pixels = transform.transform(finite)
+        visible = ((pixels[:, 0] >= ax.bbox.x0 - 0.5) & (pixels[:, 0] <= ax.bbox.x1 + 0.5)
+                   & (pixels[:, 1] >= ax.bbox.y0 - 0.5) & (pixels[:, 1] <= ax.bbox.y1 + 0.5))
+        outside += int((~visible).sum())
+        total += len(finite)
+        if box is not None:
+            if ((pixels[:, 0] >= box.x0) & (pixels[:, 0] <= box.x1)
+                    & (pixels[:, 1] >= box.y0) & (pixels[:, 1] <= box.y1) & visible).any():
+                covered = True
+            if path is not None and transform.transform_path(path).intersects_bbox(box, filled=False):
+                covered = True
+
+    for line in ax.lines:
+        if line.get_visible() and line.get_transform() == ax.transData:
+            measure(line.get_xydata(), line.get_transform(),
+                    line.get_path() if line.get_linestyle().lower() != "none" else None)
+    for points in ax.collections:
+        if (isinstance(points, PathCollection) and points.get_visible()
+                and points.get_offset_transform() == ax.transData):
+            measure(points.get_offsets(), points.get_offset_transform())
+    return dict(visible_vertices=total - outside, outside_vertices=outside, legend_covers_data=covered)
+
+
 def audit_figure(fig, *, axes=None, check_labels=True):
     """Inspect rendered bounding boxes and Cartesian axis labels on an Agg canvas."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -28,9 +70,16 @@ def audit_figure(fig, *, axes=None, check_labels=True):
     previous = fig.canvas
     canvas = FigureCanvasAgg(fig)
     try:
-        canvas.draw()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            canvas.draw()
         renderer = canvas.get_renderer()
-        report = {"warnings": [], "axes": []}
+        messages = list(dict.fromkeys(str(item.message) for item in caught))
+        glyphs = [message for message in messages if "Glyph " in message and "missing" in message]
+        report = {"warnings": messages, "missing_glyphs": glyphs, "axes": [],
+                  "count_basis": "Line and scatter vertices may repeat endpoints. Use original rows for observations."}
+        if not fig.axes and not any(text.get_text().strip() for text in fig.texts) and not fig.images:
+            report["warnings"].append("No axes, text or images. Check for a blank figure.")
         width, height = fig.bbox.size
         tolerance_px = 2
 
@@ -48,6 +97,12 @@ def audit_figure(fig, *, axes=None, check_labels=True):
                 continue
             label = f"axes {number}"
             is_cartesian = ax.name == "rectilinear" and ax.get_label() != "<colorbar>"
+            observations = _check_data(ax, renderer) if is_cartesian else {}
+            if observations.get("outside_vertices"):
+                report["warnings"].append(f"{label}: {observations['outside_vertices']} finite data vertices outside "
+                                          "current limits. Disclose intentional zooms.")
+            if observations.get("legend_covers_data"):
+                report["warnings"].append(f"{label}: legend may cover plotted data")
             if is_cartesian and ax.axison:
                 for dim, axis in (("x", ax.xaxis), ("y", ax.yaxis)):
                     if not axis.get_visible():
@@ -61,11 +116,54 @@ def audit_figure(fig, *, axes=None, check_labels=True):
                         report["warnings"].append(f"{label}: check missing {dim} label")
             if outside(ax.get_tightbbox(renderer)):
                 report["warnings"].append(f"{label}: decorations may extend beyond the page")
-            report["axes"].append({"projection": ax.name, "x_label": ax.get_xlabel(), "y_label": ax.get_ylabel(),
+            report["axes"].append({**observations, "x_limits": list(map(float, ax.get_xlim())),
+                                   "y_limits": list(map(float, ax.get_ylim())), "projection": ax.name, "x_label": ax.get_xlabel(), "y_label": ax.get_ylabel(),
                                    "x_scale": ax.get_xscale(), "y_scale": ax.get_yscale()})
         return report
     finally:
         fig.set_canvas(previous)
+
+
+def improve_layout(fig):
+    """Opt-in cosmetic changes. Keep original bounds, data, labels, and any already clear legends."""
+    before = audit_figure(fig)
+    changed = []
+    for index, ax in enumerate(fig.axes, 1):
+        if not ax.get_visible():
+            continue
+        legend = ax.get_legend()
+        if legend and any(w.startswith(f"axes {index}: legend") for w in before["warnings"]):
+            legend.set_loc("best")
+            changed.append(f"axes {index}: legend moved to best available position")
+        if any(w.startswith(f"axes {index}: possible overlapping x") for w in before["warnings"]):
+            labels = [label for label in ax.get_xticklabels() if label.get_visible()]
+            if labels and all(label.get_rotation() == 0 for label in labels):
+                for label in labels:
+                    label.set_rotation(35)
+                    label.set_horizontalalignment("right")
+                    label.set_rotation_mode("anchor")
+                changed.append(f"axes {index}: x tick labels rotated 35 degrees")
+    return {"before": before["warnings"], "changes": changed, "after": audit_figure(fig)}
+
+
+def _visible_svg_text(element, parent_text=False):
+    tag = element.tag.rpartition("}")[2]
+    if tag in {"defs", "symbol", "clipPath", "mask", "metadata", "title", "desc", "style", "script"}:
+        return 0
+    style = dict(item.split(":", 1) for item in element.get("style", "").split(";") if ":" in item)
+    props = {**element.attrib, **{k.strip(): v.strip() for k, v in style.items()}}
+    if (props.get("display") == "none" or props.get("visibility") in {"hidden", "collapse"}
+            or props.get("opacity") in {"0", "0.0", "0%"}):
+        return 0
+    text = parent_text or tag == "text"
+    visible = text and bool((element.text or "").strip())
+    child_count = 0
+    for child in element:
+        child_count += _visible_svg_text(child, text)
+        visible |= text and bool((child.tail or "").strip())
+    if tag == "text":
+        return int(visible or child_count > 0)
+    return int(visible) + child_count
 
 
 def _svg_mm(value):
@@ -94,6 +192,8 @@ def inspect_export(path):
             image.verify()
         with Image.open(path) as image:
             image.load()
+            bands = image.convert("RGBA").getextrema()
+            result["blank"] = bands[3][1] == 0 or all(lo == hi for lo, hi in bands)
     elif suffix == ".pdf":
         from pypdf import PdfReader
 
@@ -101,9 +201,19 @@ def inspect_export(path):
         if len(reader.pages) != 1:
             raise ValueError("Expected a single-page figure PDF")
         page = reader.pages[0]
-        result["size_mm"] = [float(dim) * float(page.user_unit) * 25.4 / 72 for dim in (page.mediabox.width, page.mediabox.height)]
-        if page.rotation % 180:
-            result["size_mm"].reverse()
+        media, crop = page.mediabox, page.cropbox
+        scale = float(page.user_unit) * 25.4 / 72
+
+        def size(w, h):
+            dims = [float(w) * scale, float(h) * scale]
+            return dims[::-1] if page.rotation % 180 else dims
+
+        width = min(media.right, crop.right) - max(media.left, crop.left)
+        height = min(media.top, crop.top) - max(media.bottom, crop.bottom)
+        result["media_size_mm"] = size(media.width, media.height)
+        result["crop_size_mm"] = size(crop.width, crop.height)
+        result["size_mm"] = size(width, height)
+        result["cropped"] = result["media_size_mm"] != result["size_mm"]
         fonts = page.get("/Resources", {}).get_object().get("/Font", {}) if "/Resources" in page else {}
         result["font_subtypes"] = sorted({str(font.get_object().get("/Subtype")) for font in fonts.get_object().values()}) if fonts else []
         result["extractable_text"] = bool(page.extract_text().strip())
@@ -115,7 +225,7 @@ def inspect_export(path):
         if root.tag != f"{tag}svg":
             raise ValueError("Root element is not SVG")
         result["size_mm"] = [_svg_mm(root.get(name, "")) for name in ("width", "height")]
-        result["text_elements"] = sum(1 for _ in root.iter(f"{tag}text"))
+        result["text_elements"] = _visible_svg_text(root)
         result["image_elements"] = sum(1 for _ in root.iter(f"{tag}image"))
     else:
         raise ValueError(f"Unsupported figure format {suffix!r}")
@@ -136,9 +246,11 @@ def validate_exports(paths, *, dpi=None, width_mm=None, height_mm=None, require_
         errors = []
         try:
             info = inspect_export(path)
-        except (OSError, ValueError, SyntaxError, PdfReadError, ParseError) as error:
+        except (OSError, ValueError, TypeError, EOFError, SyntaxError, PdfReadError, ParseError) as error:
             reports.append({"file": str(path), "errors": [str(error)]})
             continue
+        if info.get("blank"):
+            errors.append("Raster has no visible variation. Check for a blank figure.")
         for index, (name, target) in enumerate((("width", width_mm), ("height", height_mm))):
             # Raster dimensions are rounded to whole pixels, including for screen exports.
             tolerance = 0.15

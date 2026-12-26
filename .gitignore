@@ -1,0 +1,11 @@
+/.venv/
+/.mplconfig/
+/.test-scratch/
+/.uv-cache/
+/output/
+/input/
+/scientific-plotting.json
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
